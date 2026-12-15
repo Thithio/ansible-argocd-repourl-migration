@@ -1,0 +1,8 @@
+---
+# Login no OpenShift pelo OAuth (o mesmo fluxo do `oc login -u`), só com ansible.builtin.uri.
+# Nenhum host ou domínio de ambiente aqui: tudo vem do inventário.
+openshift_api: ""          # https://api.<cluster>:6443
+openshift_ca_path: ""      # arquivo com a CA da API e a do OAuth; vazio = CAs do sistema
+openshift_usuario: ""
+openshift_senha: ""
+openshift_timeout_s: 30

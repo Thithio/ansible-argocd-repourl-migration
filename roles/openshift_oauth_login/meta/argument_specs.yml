@@ -1,0 +1,16 @@
+---
+argument_specs:
+  main:
+    short_description: Faz login no OpenShift e deixa o token em openshift_token (só na memória)
+    options:
+      openshift_api: {type: str, required: true}
+      openshift_ca_path: {type: str, default: ""}
+      openshift_usuario: {type: str, required: true}
+      openshift_senha: {type: str, required: true, no_log: true}
+      openshift_timeout_s: {type: int, default: 30}
+  logout:
+    short_description: Revoga o token criado pelo login (equivale ao oc logout)
+    options:
+      openshift_api: {type: str, required: true}
+      openshift_ca_path: {type: str, default: ""}
+      openshift_timeout_s: {type: int, default: 30}

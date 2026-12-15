@@ -1,0 +1,10 @@
+# Os relatórios listam as Applications e os repositórios do seu ambiente: não versionar.
+logs/
+# Inventários reais ficam fora do repositório público; só os de exemplo entram.
+inventories/*
+!inventories/exemplo-*/
+*.pem
+*.key
+*.retry
+__pycache__/
+.ansible/

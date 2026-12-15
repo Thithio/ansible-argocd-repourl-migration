@@ -1,0 +1,55 @@
+---
+# Etapa 1/3 (pré-validação): nada é alterado no cluster nem nos repositórios.
+- name: Levantamento | Conferir variáveis
+  ansible.builtin.assert:
+    that:
+      - argocd_origem_antiga is match('https?://')
+      - argocd_origem_nova is match('https?://')
+      - argocd_origem_antiga != argocd_origem_nova
+      - argocd_token | length > 0
+      - argocd_registro_dir | length > 0
+    fail_msg: "Origens antiga e nova (http(s)://, diferentes), token e argocd_registro_dir são obrigatórios."
+    quiet: true
+  no_log: true
+
+- name: Levantamento | Conferir o mapa de repositórios
+  ansible.builtin.assert:
+    that:
+      - argocd_mapa_repositorios.keys() | reject('match', argocd_origem_antiga | regex_escape) | list | length == 0
+      - argocd_mapa_repositorios.values() | reject('match', 'https?://') | list | length == 0
+    fail_msg: "argocd_mapa_repositorios: cada chave precisa começar com {{ argocd_origem_antiga }} e cada valor com http(s)://. Nada foi feito."
+    quiet: true
+
+- name: Levantamento | Pasta do relatório
+  ansible.builtin.file:
+    path: "{{ argocd_registro_dir }}"
+    state: directory
+    mode: "0750"
+
+- name: Levantamento | Pasta temporária para os clones
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: .argocd-origem
+  register: _argocd_tmp
+
+- name: Levantamento | Ler, conferir e classificar
+  block:
+    - name: Levantamento | Ler o cluster
+      ansible.builtin.import_tasks: ler_cluster.yml
+
+    - name: Levantamento | Conferir os repositórios git
+      ansible.builtin.import_tasks: conferir_git.yml
+
+    - name: Levantamento | Conferir os repositórios Helm
+      ansible.builtin.import_tasks: conferir_helm.yml
+
+    - name: Levantamento | Classificar e montar o plano
+      ansible.builtin.import_tasks: classificar.yml
+
+    - name: Levantamento | Gravar o relatório
+      ansible.builtin.import_tasks: relatorio.yml
+  always:
+    - name: Levantamento | Apagar clones e credenciais temporárias
+      ansible.builtin.file:
+        path: "{{ _argocd_tmp.path }}"
+        state: absent

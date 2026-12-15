@@ -1,0 +1,41 @@
+{# Uma entrada por Application: situação (TROCAR, PULADA, BLOQUEADA, AUSENTE) e os patches de ida e volta. #}
+[
+{% for g in argocd_resultado | groupby('app') %}
+{% set fs = g.list %}
+{% set f0 = fs[0] %}
+{% set ausentes = fs | rejectattr('status', 'eq', 'OK') | list %}
+{% set bloqueios = fs | map(attribute='bloqueios') | flatten | unique | list %}
+{% set conteudos = fs | map(attribute='conteudo') | unique | list %}
+{% set saudavel = f0.sync == 'Synced' and f0.health == 'Healthy' %}
+{% set s = namespace(sit='TROCAR', mot='', apply=[], back=[]) %}
+{% if ausentes %}
+{% set s.sit = 'AUSENTE' %}{% set s.mot = ausentes | map(attribute='motivo') | join('; ') %}
+{% elif bloqueios %}
+{% set s.sit = 'BLOQUEADA' %}{% set s.mot = bloqueios | join(', ') %}
+{% elif conteudos != ['IDENTICO'] and not (argocd_incluir_divergentes | bool) %}
+{% set s.sit = 'PULADA' %}{% set s.mot = 'conteúdo não confirmado igual ao antigo (' ~ conteudos | join(', ') ~ ')' %}
+{% elif not saudavel and not (argocd_incluir_nao_saudaveis | bool) %}
+{% set s.sit = 'PULADA' %}{% set s.mot = 'não está Synced/Healthy agora (' ~ f0.sync ~ '/' ~ f0.health ~ ')' %}
+{% endif %}
+{% for f in fs %}
+{% set s.apply = s.apply + [{'op': 'test', 'path': f.campo, 'value': f.url_antiga}, {'op': 'replace', 'path': f.campo, 'value': f.url_nova}] %}
+{% set s.back = s.back + [{'op': 'test', 'path': f.campo, 'value': f.url_nova}, {'op': 'replace', 'path': f.campo, 'value': f.url_antiga}] %}
+{% endfor %}
+{% set onde = (fs | map(attribute='path') | select | list + fs | map(attribute='chart') | select | list) | join(', ') %}
+{{ {
+  'app': g.grouper,
+  'ns': f0.ns,
+  'project': f0.project,
+  'destino': f0.destino,
+  'onde': onde,
+  'situacao': s.sit,
+  'motivo': s.mot,
+  'urls_antigas': fs | map(attribute='url_antiga') | unique | list,
+  'urls_novas': fs | map(attribute='url_nova') | unique | list,
+  'estado_antes': {'sync': f0.sync, 'health': f0.health},
+  'ops_apply': s.apply,
+  'ops_back': s.back,
+  'linha': '%-9s %s  (project %s, ns %s, %s)  [%s/%s]%s' | format(s.sit, g.grouper, f0.project, f0.destino or '?', onde or '?', f0.sync, f0.health, (': ' ~ s.mot) if s.mot else '')
+} | to_json }},
+{% endfor %}
+]

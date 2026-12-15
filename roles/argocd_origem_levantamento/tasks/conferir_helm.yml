@@ -1,0 +1,29 @@
+---
+- name: Helm | Repositórios a ler
+  ansible.builtin.set_fact:
+    _argocd_helm_repos: >-
+      {{ ((argocd_fontes | selectattr('tipo', 'eq', 'helm') | map(attribute='url_nova') | list)
+          + ((argocd_fontes | selectattr('tipo', 'eq', 'helm') | map(attribute='url_antiga') | list)
+             if (argocd_comparar_conteudo | bool) else [])) | unique }}
+
+- name: Helm | Ler o index.yaml de cada repositório (só leitura)
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.uri:
+    url: "{{ item ~ ('' if item.endswith('/') else '/') }}index.yaml"
+    return_content: true
+    ca_path: "{{ argocd_helm_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  loop: "{{ _argocd_helm_repos }}"
+  register: _argocd_helm_resp
+  failed_when: false
+  check_mode: false
+
+- name: Helm | Charts de cada repositório
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_helm_idx: >-
+      {{ _argocd_helm_idx | default({}) | combine({item.item:
+         ((item.content | from_yaml).entries | default({})) if (item.status | default(0)) == 200 else none}) }}
+  loop: "{{ _argocd_helm_resp.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }} ({{ item.status | default('sem resposta') }})"

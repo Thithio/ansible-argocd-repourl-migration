@@ -1,0 +1,53 @@
+---
+# Revoga o token desta execução. Nunca falha o play: se não conseguir, avisa (o token expira sozinho).
+- name: Logout | Listar os tokens do usuário
+  ansible.builtin.uri:
+    url: "{{ openshift_api }}/apis/oauth.openshift.io/v1/useroauthaccesstokens"
+    headers:
+      Authorization: "Bearer {{ openshift_token }}"
+    ca_path: "{{ openshift_ca_path | default(omit, true) }}"
+    timeout: "{{ openshift_timeout_s }}"
+  register: _openshift_tokens
+  failed_when: false
+  no_log: true
+  check_mode: false
+  when: openshift_token | default('') | length > 0
+
+- name: Logout | Identificar o token criado nesta execução
+  ansible.builtin.set_fact:
+    _openshift_token_nome: >-
+      {{ (_openshift_tokens.json['items'] | default([])
+          | selectattr('clientName', 'defined')
+          | selectattr('clientName', 'eq', 'openshift-challenging-client')
+          | selectattr('metadata.creationTimestamp', 'ge', openshift_login_desde)
+          | sort(attribute='metadata.creationTimestamp')
+          | map(attribute='metadata.name') | list | last) | default('', true) }}
+  when:
+    - openshift_token | default('') | length > 0
+    - _openshift_tokens.status | default(0) == 200
+
+- name: Logout | Revogar o token
+  ansible.builtin.uri:
+    url: "{{ openshift_api }}/apis/oauth.openshift.io/v1/useroauthaccesstokens/{{ _openshift_token_nome }}"
+    method: DELETE
+    headers:
+      Authorization: "Bearer {{ openshift_token }}"
+    ca_path: "{{ openshift_ca_path | default(omit, true) }}"
+    timeout: "{{ openshift_timeout_s }}"
+    status_code: [200, 404]
+  register: _openshift_revoga
+  failed_when: false
+  no_log: true
+  when: _openshift_token_nome | default('') | length > 0
+
+- name: Logout | Resultado
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Token revogado (logout).' if (_openshift_revoga.status | default(0)) == 200
+         else ('Sem login para desfazer.' if openshift_token | default('') | length == 0
+         else 'Não consegui revogar o token; ele expira sozinho (padrão do cluster: 24 h).') }}
+
+- name: Logout | Esquecer o token
+  ansible.builtin.set_fact:
+    openshift_token: ""
+  no_log: true

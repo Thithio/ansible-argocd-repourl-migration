@@ -1,0 +1,23 @@
+---
+- name: Relatório | Gravar arquivos
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ argocd_registro_dir }}/{{ item }}"
+    mode: "0640"
+  loop:
+    - relatorio.csv
+    - presentes.csv
+    - ausentes.csv
+    - resumo.md
+
+- name: Relatório | Gravar o plano (base da troca)
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.copy:
+    content: "{{ argocd_plano | to_nice_json }}\n"
+    dest: "{{ argocd_registro_dir }}/plano.json"
+    mode: "0640"
+
+- name: Relatório | Onde ficou
+  ansible.builtin.debug:
+    msg: "Relatório em {{ argocd_registro_dir }}: resumo.md, presentes.csv, ausentes.csv, relatorio.csv, plano.json"

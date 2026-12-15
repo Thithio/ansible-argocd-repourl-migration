@@ -1,0 +1,16 @@
+---
+- name: Classificar | Situação de cada fonte
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    argocd_resultado: "{{ lookup('ansible.builtin.template', 'classificar.j2') | from_yaml | default([], true) }}"
+
+- name: Classificar | Plano por Application
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    argocd_plano: "{{ lookup('ansible.builtin.template', 'plano.j2') | from_yaml | default([], true) }}"
+
+- name: Classificar | Resumo
+  ansible.builtin.debug:
+    msg:
+      - "Fontes na origem antiga: {{ argocd_resultado | length }}; presentes na nova: {{ argocd_resultado | selectattr('status', 'eq', 'OK') | list | length }}; ausentes: {{ argocd_resultado | rejectattr('status', 'eq', 'OK') | list | length }}"
+      - "Applications: TROCAR {{ argocd_plano | selectattr('situacao', 'eq', 'TROCAR') | list | length }}, PULADA {{ argocd_plano | selectattr('situacao', 'eq', 'PULADA') | list | length }}, BLOQUEADA {{ argocd_plano | selectattr('situacao', 'eq', 'BLOQUEADA') | list | length }}, AUSENTE {{ argocd_plano | selectattr('situacao', 'eq', 'AUSENTE') | list | length }}"

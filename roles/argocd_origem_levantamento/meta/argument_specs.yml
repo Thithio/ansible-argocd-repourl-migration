@@ -1,0 +1,24 @@
+---
+argument_specs:
+  main:
+    short_description: Levantamento somente leitura; define argocd_resultado e argocd_plano
+    options:
+      argocd_api: {type: str, required: true}
+      argocd_ca_path: {type: str, default: ""}
+      argocd_token: {type: str, required: true, no_log: true}
+      argocd_namespace: {type: str, default: argocd}
+      argocd_origem_antiga: {type: str, required: true}
+      argocd_origem_nova: {type: str, required: true}
+      argocd_mapa_repositorios: {type: dict, default: {}}
+      argocd_apps: {type: list, elements: str, default: []}
+      argocd_comparar_conteudo: {type: bool, default: true}
+      argocd_git_usuario: {type: str, default: ""}
+      argocd_git_senha: {type: str, default: "", no_log: true}
+      argocd_git_usuario_antigo: {type: str, default: ""}
+      argocd_git_senha_antigo: {type: str, default: "", no_log: true}
+      argocd_helm_ca_path: {type: str, default: ""}
+      argocd_registro_dir: {type: str, required: true}
+      argocd_incluir_divergentes: {type: bool, default: false}
+      argocd_incluir_nao_saudaveis: {type: bool, default: false}
+      argocd_http_timeout_s: {type: int, default: 30}
+      argocd_detalhar: {type: bool, default: false}

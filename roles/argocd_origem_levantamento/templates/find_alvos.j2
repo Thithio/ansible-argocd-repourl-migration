@@ -1,0 +1,13 @@
+{# Só compara quando os dois clones existem e o PATH não é a raiz do repositório (a raiz inclui .git). #}
+[
+{% if (argocd_comparar_conteudo | bool) %}
+{% for f in argocd_fontes if f.tipo == 'git'
+     and ((_argocd_clone[f.dir_nova] | default({})).ok | default(false))
+     and ((_argocd_clone[f.dir_antiga] | default({})).ok | default(false))
+     and (_argocd_stat.results | default([]) | selectattr('item', 'defined') | selectattr('item.id', 'eq', f.id) | selectattr('item.tipo', 'eq', 'path') | map(attribute='stat.exists') | first | default(false))
+     and (f.path | regex_replace('^\\./', '') | regex_replace('/$', '')) not in ['', '.'] %}
+{{ {'id': f.id, 'lado': 'novo', 'dir': f.dir_nova, 'path': f.path, 'raiz': f.dir_nova ~ '/' ~ f.path} | to_json }},
+{{ {'id': f.id, 'lado': 'antigo', 'dir': f.dir_antiga, 'path': f.path, 'raiz': f.dir_antiga ~ '/' ~ f.path} | to_json }},
+{% endfor %}
+{% endif %}
+]

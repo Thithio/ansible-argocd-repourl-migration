@@ -1,0 +1,10 @@
+---
+# OpenShift: login com usuário e senha (o mesmo fluxo do "oc login -u"), token revogado no fim.
+argocd_ambiente: exemplo-openshift
+argocd_autenticacao: openshift
+argocd_api: https://api.cluster.example.com:6443
+# argocd_ca_path: "{{ inventory_dir }}/files/ca.pem"   # CA da API e a do OAuth no mesmo arquivo; sem ela, usa as do sistema
+argocd_namespace: openshift-gitops   # o namespace aparece na URL de uma Application: /applications/<namespace>/<nome>
+argocd_origem_antiga: https://git-antigo.example.com/
+argocd_origem_nova: https://gitlab.example.com/
+argocd_exigir_aprovacao: true        # a troca só aplica um levantamento revisado (-e aprovado=<pasta>)

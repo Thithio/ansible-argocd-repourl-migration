@@ -1,0 +1,39 @@
+{# Uma linha por fonte (spec.source ou spec.sources[i]) cujo repoURL começa com a origem antiga. #}
+{# O mapa (argocd_mapa_repositorios) vale antes da troca de prefixo. #}
+{% set mapa = namespace(d={}) %}
+{% for de, para in argocd_mapa_repositorios.items() %}{% set mapa.d = mapa.d | combine({de | regex_replace('(\\.git)?/*$', ''): para}) %}{% endfor %}
+[
+{% for app in _argocd_apps_resp.json['items'] if (argocd_apps | length == 0 or app.metadata.name in argocd_apps) %}
+{% set multi = (app.spec.sources | default([]) | length) > 0 %}
+{% set srcs = app.spec.sources if multi else [app.spec.source | default({})] %}
+{% set anot = app.metadata.annotations | default({}) %}
+{% set rotulos = app.metadata.labels | default({}) %}
+{% for s in srcs %}
+{% if (s.repoURL | default('')).startswith(argocd_origem_antiga) %}
+{% set rev = s.targetRevision | default('HEAD', true) %}
+{% set url_nova = mapa.d[s.repoURL | regex_replace('(\\.git)?/*$', '')] | default(argocd_origem_nova ~ s.repoURL[argocd_origem_antiga | length:]) %}
+{{ {
+  'id': app.metadata.name ~ '#' ~ loop.index0,
+  'app': app.metadata.name,
+  'ns': app.metadata.namespace | default(argocd_namespace),
+  'project': app.spec.project | default('default'),
+  'destino': (app.spec.destination | default({})).namespace | default(''),
+  'campo': ('/spec/sources/' ~ loop.index0 ~ '/repoURL') if multi else '/spec/source/repoURL',
+  'url_antiga': s.repoURL,
+  'url_nova': url_nova,
+  'tipo': 'helm' if s.chart is defined else 'git',
+  'rev': rev,
+  'path': s.path | default(''),
+  'chart': s.chart | default(''),
+  'value_files': (s.helm | default({})).valueFiles | default([]),
+  'sync': ((app.status | default({})).sync | default({})).status | default('?'),
+  'health': ((app.status | default({})).health | default({})).status | default('?'),
+  'appset': (app.metadata.ownerReferences | default([]) | selectattr('kind', 'eq', 'ApplicationSet') | list | length) > 0,
+  'filha': ('argocd.argoproj.io/tracking-id' in anot) or ('app.kubernetes.io/instance' in rotulos),
+  'dir_nova': _argocd_tmp.path ~ '/novo-' ~ ((url_nova ~ '@' ~ rev) | hash('sha1'))[:12],
+  'dir_antiga': _argocd_tmp.path ~ '/antigo-' ~ ((s.repoURL ~ '@' ~ rev) | hash('sha1'))[:12]
+} | to_json }},
+{% endif %}
+{% endfor %}
+{% endfor %}
+]

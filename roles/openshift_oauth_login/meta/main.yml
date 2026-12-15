@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: Thiago Angelim
+  description: Login e logout no OpenShift pelo OAuth, sem oc, sem kubeconfig e sem bibliotecas extras
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions: ["8", "9"]
+dependencies: []

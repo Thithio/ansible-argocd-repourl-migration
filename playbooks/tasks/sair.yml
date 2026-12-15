@@ -1,0 +1,7 @@
+---
+# O token do login OAuth é revogado; o da ServiceAccount é de quem o criou e expira sozinho.
+- name: Sair | Logout do OpenShift
+  ansible.builtin.include_role:
+    name: openshift_oauth_login
+    tasks_from: logout
+  when: argocd_autenticacao | default('openshift') == 'openshift'

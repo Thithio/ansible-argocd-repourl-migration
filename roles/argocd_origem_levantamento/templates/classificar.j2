@@ -1,0 +1,78 @@
+{# Situação de cada fonte: status (presente/ausente), conteúdo e bloqueios para a troca. #}
+{% macro head(dir) -%}
+{%- set r = _argocd_git_head.results | default([]) | selectattr('item', 'defined') | selectattr('item.key', 'eq', dir) | list -%}
+{{ (r[0].content | b64decode | trim | regex_replace('^ref: refs/heads/', '')) if r else '' }}
+{%- endmacro %}
+{% macro assinatura(id, lado) -%}
+{%- set r = _argocd_find.results | default([]) | selectattr('item', 'defined') | selectattr('item.id', 'eq', id) | selectattr('item.lado', 'eq', lado) | list -%}
+{%- if r and (r[0].files | default([]) | length) > 0 -%}
+{%- for x in r[0].files | sort(attribute='path') -%}{{ x.path[(r[0].item.dir | length):] }}={{ x.checksum | default('') }};{%- endfor -%}
+{%- endif -%}
+{%- endmacro %}
+[
+{% for f in argocd_fontes %}
+{% set ns = namespace(status='OK', motivo='', conteudo='NAO_COMPARADO', bloqueios=[]) %}
+{% if f.tipo == 'git' %}
+{% set c = _argocd_clone[f.dir_nova] | default({'ok': false, 'msg': 'não clonado'}) %}
+{% if not c.ok %}
+{% if c.msg is search('Remote branch|not found in upstream|find remote ref|did not match any') %}
+{% set ns.status = 'SEM_REVISAO' %}{% set ns.motivo = 'branch/tag ' ~ f.rev ~ ' não existe na origem nova' %}
+{% else %}
+{% set ns.status = 'SEM_PROJETO' %}{% set ns.motivo = 'repositório não existe na origem nova (ou o usuário não tem acesso): ' ~ (c.msg | regex_replace('\\s+', ' '))[:160] %}
+{% endif %}
+{% else %}
+{% set ca = _argocd_clone[f.dir_antiga] | default({'ok': false}) %}
+{% set st_path = _argocd_stat.results | default([]) | selectattr('item', 'defined') | selectattr('item.id', 'eq', f.id) | selectattr('item.tipo', 'eq', 'path') | list %}
+{% set st_vals = _argocd_stat.results | default([]) | selectattr('item', 'defined') | selectattr('item.id', 'eq', f.id) | selectattr('item.tipo', 'eq', 'values') | rejectattr('stat.exists') | map(attribute='item.vf') | list %}
+{% if f.rev == 'HEAD' and (argocd_comparar_conteudo | bool) and ca.ok and head(f.dir_nova) != head(f.dir_antiga) %}
+{% set ns.status = 'HEAD_DIVERGE' %}{% set ns.motivo = 'branch padrão diferente: antiga ' ~ head(f.dir_antiga) ~ ', nova ' ~ head(f.dir_nova) %}
+{% elif not (st_path and st_path[0].stat.exists) %}
+{% set ns.status = 'SEM_PATH' %}{% set ns.motivo = 'PATH ' ~ f.path ~ ' não existe nessa branch da origem nova' %}
+{% elif st_vals | length > 0 %}
+{% set ns.status = 'SEM_VALUES' %}{% set ns.motivo = 'arquivo(s) de values não existem: ' ~ st_vals | join(', ') %}
+{% endif %}
+{% if ns.status == 'OK' and (argocd_comparar_conteudo | bool) %}
+{% if not ca.ok %}
+{% set ns.motivo = 'origem antiga não pôde ser lida: comparação não feita' %}
+{% elif (f.path | regex_replace('^\\./', '') | regex_replace('/$', '')) in ['', '.'] %}
+{% set ns.motivo = 'PATH é a raiz do repositório: comparação não feita' %}
+{% else %}
+{% set a_n = assinatura(f.id, 'novo') %}
+{% set a_a = assinatura(f.id, 'antigo') %}
+{% set ns.conteudo = 'IDENTICO' if (a_n | length > 0 and a_n == a_a) else 'DIVERGENTE' %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% else %}
+{% set idx_n = (_argocd_helm_idx | default({}))[f.url_nova] | default(none) %}
+{% set curinga = (f.rev is search('[*xX^~<>|, ]')) or f.rev in ['', 'HEAD'] %}
+{% if idx_n is none %}
+{% set ns.status = 'SEM_REPOSITORIO' %}{% set ns.motivo = 'index.yaml não respondeu na origem nova' %}
+{% elif f.chart not in idx_n %}
+{% set ns.status = 'SEM_CHART' %}{% set ns.motivo = 'chart ' ~ f.chart ~ ' não existe na origem nova' %}
+{% elif not curinga and f.rev not in (idx_n[f.chart] | map(attribute='version') | map('string') | list) %}
+{% set ns.status = 'SEM_VERSAO' %}{% set ns.motivo = 'versão ' ~ f.rev ~ ' do chart ' ~ f.chart ~ ' não existe na origem nova' %}
+{% elif curinga %}
+{% set ns.motivo = 'versão com curinga (' ~ f.rev ~ '): comparação não feita' %}
+{% elif (argocd_comparar_conteudo | bool) %}
+{% set idx_a = (_argocd_helm_idx | default({}))[f.url_antiga] | default(none) %}
+{% if idx_a is none %}
+{% set ns.motivo = 'origem antiga não pôde ser lida: comparação não feita' %}
+{% else %}
+{% set d_n = idx_n[f.chart] | selectattr('version', 'eq', f.rev) | map(attribute='digest') | first | default('') %}
+{% set d_a = idx_a[f.chart] | default([]) | selectattr('version', 'eq', f.rev) | map(attribute='digest') | first | default('') %}
+{% set ns.conteudo = 'IDENTICO' if (d_n | length > 0 and d_n == d_a) else 'DIVERGENTE' %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% if f.appset %}{% set ns.bloqueios = ns.bloqueios + ['GERADA_POR_APPLICATIONSET'] %}{% endif %}
+{% if f.filha %}{% set ns.bloqueios = ns.bloqueios + ['GERENCIADA_POR_OUTRA_APP'] %}{% endif %}
+{% set proj = _argocd_projs_resp.json['items'] | default([]) | selectattr('metadata.name', 'eq', f.project) | list %}
+{% set pj = namespace(ok=false) %}
+{% for p in ((proj[0].spec.sourceRepos | default([])) if proj else []) %}
+{% if p == '*' or p == f.url_nova or ('*' in p and f.url_nova is match('^' ~ (p | regex_escape | replace('\\*', '.*')) ~ '$')) %}{% set pj.ok = true %}{% endif %}
+{% endfor %}
+{% if proj and not pj.ok %}{% set ns.bloqueios = ns.bloqueios + ['APPPROJECT_BLOQUEIA'] %}{% endif %}
+{{ f | combine({'status': ns.status, 'motivo': ns.motivo, 'conteudo': ns.conteudo, 'bloqueios': ns.bloqueios}) | to_json }},
+{% endfor %}
+]

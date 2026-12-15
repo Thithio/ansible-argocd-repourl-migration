@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: Thiago Angelim
+  description: Levanta as Applications do Argo CD com uma origem (git ou Helm) e confere a origem nova
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions: ["8", "9"]
+dependencies: []

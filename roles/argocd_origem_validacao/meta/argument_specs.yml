@@ -1,0 +1,15 @@
+---
+argument_specs:
+  main:
+    short_description: Conta o que ainda usa a origem antiga e confere as Applications trocadas (drift)
+    options:
+      argocd_api: {type: str, required: true}
+      argocd_ca_path: {type: str, default: ""}
+      argocd_token: {type: str, required: true, no_log: true}
+      argocd_namespace: {type: str, default: argocd}
+      argocd_origem_antiga: {type: str, required: true}
+      argocd_origem_nova: {type: str, required: true}
+      argocd_apps: {type: list, elements: str, default: []}
+      argocd_validar_registro: {type: str, default: ""}
+      argocd_registro_dir: {type: str, required: true}
+      argocd_http_timeout_s: {type: int, default: 30}

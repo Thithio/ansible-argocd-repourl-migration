@@ -1,0 +1,65 @@
+---
+# Refresh hard e espera ativa. Vars: _argocd_esp (dict com app, ns, urls, alvo {sync, health}).
+- name: Verificação | Pedir refresh hard ao Argo CD
+  ansible.builtin.uri:
+    url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ _argocd_esp.ns }}/applications/{{ _argocd_esp.app }}"
+    method: PATCH
+    headers:
+      Authorization: "Bearer {{ argocd_token }}"
+      Content-Type: application/merge-patch+json
+    body_format: json
+    body: {metadata: {annotations: {argocd.argoproj.io/refresh: hard}}}
+    ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  register: _argocd_refresh
+  failed_when: false
+  no_log: true
+
+- name: Verificação | Conferir o pedido de refresh
+  ansible.builtin.assert:
+    that: _argocd_refresh.status | default(0) == 200
+    fail_msg: "{{ _argocd_esp.app }}: refresh recusado, HTTP {{ _argocd_refresh.status | default('?') }} {{ (_argocd_refresh.json | default({})).message | default(_argocd_refresh.msg | default('')) | truncate(300) }}"
+    quiet: true
+
+- name: "Verificação | Esperar comparar com {{ _argocd_esp.urls | join(', ') }} e ficar {{ _argocd_esp.alvo.sync }}/{{ _argocd_esp.alvo.health }}"
+  ansible.builtin.uri:
+    url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ _argocd_esp.ns }}/applications/{{ _argocd_esp.app }}"
+    headers:
+      Authorization: "Bearer {{ argocd_token }}"
+    ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  register: _argocd_st
+  until: >-
+    (_argocd_st.status | default(0)) == 200
+    and 'argocd.argoproj.io/refresh' not in (_argocd_st.json.metadata.annotations | default({}))
+    and (_argocd_esp.urls | difference(((_argocd_st.json.status.sync.comparedTo | default({})).sources
+         | default([(_argocd_st.json.status.sync.comparedTo | default({})).source | default({})]))
+         | map(attribute='repoURL', default='') | list) | length) == 0
+    and (_argocd_st.json.status.conditions | default([]) | selectattr('type', 'search', 'Error') | list | length) == 0
+    and (_argocd_st.json.status.sync.status | default('')) == _argocd_esp.alvo.sync
+    and (_argocd_st.json.status.health.status | default('')) == _argocd_esp.alvo.health
+  retries: "{{ ((argocd_timeout_verificacao_s | int) / (argocd_intervalo_s | int)) | round(0, 'ceil') | int }}"
+  delay: "{{ argocd_intervalo_s | int }}"
+  failed_when: false
+  no_log: true
+  check_mode: false
+
+- name: Verificação | Conferir o resultado
+  ansible.builtin.assert:
+    that:
+      - (_argocd_st.status | default(0)) == 200
+      - "'argocd.argoproj.io/refresh' not in (_argocd_st.json.metadata.annotations | default({}))"
+      - >-
+        (_argocd_esp.urls | difference(((_argocd_st.json.status.sync.comparedTo | default({})).sources
+         | default([(_argocd_st.json.status.sync.comparedTo | default({})).source | default({})]))
+         | map(attribute='repoURL', default='') | list) | length) == 0
+      - (_argocd_st.json.status.conditions | default([]) | selectattr('type', 'search', 'Error') | list | length) == 0
+      - (_argocd_st.json.status.sync.status | default('')) == _argocd_esp.alvo.sync
+      - (_argocd_st.json.status.health.status | default('')) == _argocd_esp.alvo.health
+    fail_msg: >-
+      {{ _argocd_esp.app }}: depois de {{ argocd_timeout_verificacao_s }} s o estado é
+      {{ _argocd_st.json.status.sync.status | default('?') }}/{{ _argocd_st.json.status.health.status | default('?') }}
+      (esperado {{ _argocd_esp.alvo.sync }}/{{ _argocd_esp.alvo.health }}),
+      refresh {{ 'pendente' if 'argocd.argoproj.io/refresh' in (_argocd_st.json.metadata.annotations | default({})) else 'concluído' }},
+      condições: {{ _argocd_st.json.status.conditions | default([]) | map(attribute='message', default='') | join(' | ') | truncate(300) }}
+    quiet: true

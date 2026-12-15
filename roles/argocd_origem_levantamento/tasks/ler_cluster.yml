@@ -1,0 +1,56 @@
+---
+# As respostas ficam fora da tela e do log (no_log): o corpo traz as Applications inteiras e a
+# requisição leva o token no cabeçalho Authorization. Erros saem pelo assert, só com status e mensagem.
+- name: Cluster | Ler as Applications
+  ansible.builtin.uri:
+    url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_namespace }}/applications"
+    headers:
+      Authorization: "Bearer {{ argocd_token }}"
+    ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  register: _argocd_apps_resp
+  failed_when: false
+  no_log: true
+  check_mode: false
+
+- name: Cluster | Ler os AppProjects
+  ansible.builtin.uri:
+    url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_namespace }}/appprojects"
+    headers:
+      Authorization: "Bearer {{ argocd_token }}"
+    ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  register: _argocd_projs_resp
+  failed_when: false
+  no_log: true
+  check_mode: false
+
+- name: Cluster | Conferir a leitura (namespace e permissão)
+  ansible.builtin.assert:
+    that:
+      - _argocd_apps_resp.status | default(0) == 200
+      - _argocd_projs_resp.status | default(0) == 200
+      - _argocd_apps_resp.json['items'] | default([]) | length > 0
+    fail_msg: >-
+      {% if _argocd_apps_resp.status | default(0) != 200 %}Applications: HTTP {{ _argocd_apps_resp.status | default('?') }}
+      {{ (_argocd_apps_resp.json | default({})).message | default(_argocd_apps_resp.msg | default('')) | truncate(300) }}
+      {% elif _argocd_projs_resp.status | default(0) != 200 %}AppProjects: HTTP {{ _argocd_projs_resp.status | default('?') }}
+      {{ (_argocd_projs_resp.json | default({})).message | default(_argocd_projs_resp.msg | default('')) | truncate(300) }}
+      {% else %}Nenhuma Application no namespace {{ argocd_namespace }}. Namespace inexistente responde 200 com lista vazia,
+      então quase sempre é argocd_namespace errado no inventário (o namespace aparece na URL de uma Application
+      no Argo CD: /applications/<namespace>/<nome>).{% endif %}
+      Nada foi feito.
+    quiet: true
+
+- name: Cluster | Montar a lista de fontes com a origem antiga
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    argocd_fontes: "{{ lookup('ansible.builtin.template', 'fontes.j2') | from_yaml | default([], true) }}"
+
+- name: Cluster | Resumo da leitura
+  ansible.builtin.debug:
+    msg: >-
+      Applications lidas: {{ _argocd_apps_resp.json['items'] | length }} (namespace {{ argocd_namespace }});
+      com origem {{ argocd_origem_antiga }}: {{ argocd_fontes | map(attribute='app') | unique | list | length }}
+      ({{ argocd_fontes | selectattr('tipo', 'eq', 'git') | list | length }} fonte(s) git,
+      {{ argocd_fontes | selectattr('tipo', 'eq', 'helm') | list | length }} Helm).

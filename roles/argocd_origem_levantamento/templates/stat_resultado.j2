@@ -1,0 +1,6 @@
+{# Mesmo formato do registro de um loop de stat: {results: [{item, stat: {exists}}]}. Testa no controlador. #}
+{% set ns = namespace(r=[]) %}
+{% for a in _argocd_stat_alvos %}
+{% set ns.r = ns.r + [{'item': a, 'stat': {'exists': (a.p is exists) or (a.p is link)}}] %}
+{% endfor %}
+{{ {'results': ns.r} | to_json }}

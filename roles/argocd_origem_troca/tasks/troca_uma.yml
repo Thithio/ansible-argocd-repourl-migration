@@ -1,0 +1,134 @@
+---
+- name: "[{{ argocd_idx + 1 }}/{{ _argocd_lote | length }}] {{ argocd_item.linha }}"
+  ansible.builtin.uri:
+    url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_item.ns }}/applications/{{ argocd_item.app }}"
+    headers:
+      Authorization: "Bearer {{ argocd_token }}"
+    ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  register: _argocd_atual
+  failed_when: false
+  no_log: true
+  check_mode: false
+
+- name: Troca | Conferir a leitura
+  ansible.builtin.assert:
+    that: _argocd_atual.status | default(0) == 200
+    fail_msg: "{{ argocd_item.app }}: leitura recusada, HTTP {{ _argocd_atual.status | default('?') }} {{ (_argocd_atual.json | default({})).message | default(_argocd_atual.msg | default('')) | truncate(300) }}. Nada foi alterado; lote parado."
+    quiet: true
+
+- name: Troca | O estado ainda é o do levantamento (senão para sem alterar)
+  ansible.builtin.assert:
+    that:
+      - (_argocd_atual.json.status.sync.status | default('')) == argocd_item.estado_antes.sync
+      - (_argocd_atual.json.status.health.status | default('')) == argocd_item.estado_antes.health
+    fail_msg: >-
+      {{ argocd_item.app }} mudou desde o levantamento
+      ({{ _argocd_atual.json.status.sync.status | default('?') }}/{{ _argocd_atual.json.status.health.status | default('?') }}).
+      Parando o lote; esta Application não foi alterada.
+    quiet: true
+
+- name: Troca | Trocar, verificar e, se falhar, voltar
+  block:
+    - name: Troca | Registrar antes de alterar (se a execução cair, o reverter encontra esta)
+      ansible.builtin.include_tasks: registrar.yml
+      vars:
+        _argocd_reg_item: "{{ argocd_item }}"
+        _argocd_reg_resultado: TROCADA_VERIFICANDO
+
+    - name: Troca | Patch com trava do valor antigo
+      ansible.builtin.uri:
+        url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_item.ns }}/applications/{{ argocd_item.app }}"
+        method: PATCH
+        headers:
+          Authorization: "Bearer {{ argocd_token }}"
+          Content-Type: application/json-patch+json
+        body_format: json
+        body: "{{ argocd_item.ops_apply }}"
+        ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+        timeout: "{{ argocd_http_timeout_s }}"
+      register: _argocd_patch
+      failed_when: false
+      no_log: true
+
+    - name: Troca | Conferir o patch
+      ansible.builtin.assert:
+        that: _argocd_patch.status | default(0) in [200]
+        fail_msg: "{{ argocd_item.app }}: patch recusado, HTTP {{ _argocd_patch.status | default('?') }} {{ (_argocd_patch.json | default({})).message | default(_argocd_patch.msg | default('')) | truncate(300) }}"
+        quiet: true
+
+    - name: Troca | Verificar
+      ansible.builtin.include_tasks: esperar.yml
+      vars:
+        _argocd_esp: {app: "{{ argocd_item.app }}", ns: "{{ argocd_item.ns }}", urls: "{{ argocd_item.urls_novas }}", alvo: "{{ argocd_item.estado_antes }}"}
+
+    - name: Troca | Registrar sucesso
+      ansible.builtin.include_tasks: registrar.yml
+      vars:
+        _argocd_reg_item: "{{ argocd_item }}"
+        _argocd_reg_resultado: APLICADA
+
+    - name: Troca | Ok
+      ansible.builtin.debug:
+        msg: "ok: {{ argocd_item.app }} comparando com {{ argocd_item.urls_novas | join(', ') }}, {{ argocd_item.estado_antes.sync }}/{{ argocd_item.estado_antes.health }}"
+  rescue:
+    - name: Troca | Falhou, voltando esta Application
+      ansible.builtin.set_fact:
+        _argocd_falha: "{{ ansible_failed_result.msg | default('erro sem mensagem') }}"
+
+    - name: Troca | Mostrar a falha
+      ansible.builtin.debug:
+        msg: "FALHOU: {{ _argocd_falha }}"
+
+    - name: Troca | Voltar e conferir
+      block:
+        - name: Volta | Patch inverso (trava do valor novo; 422 = já estava no antigo)
+          ansible.builtin.uri:
+            url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_item.ns }}/applications/{{ argocd_item.app }}"
+            method: PATCH
+            headers:
+              Authorization: "Bearer {{ argocd_token }}"
+              Content-Type: application/json-patch+json
+            body_format: json
+            body: "{{ argocd_item.ops_back }}"
+            ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+            timeout: "{{ argocd_http_timeout_s }}"
+          register: _argocd_patch
+          failed_when: false
+          no_log: true
+
+        - name: Volta | Conferir o patch inverso
+          ansible.builtin.assert:
+            that: _argocd_patch.status | default(0) in [200, 422]
+            fail_msg: "{{ argocd_item.app }}: patch recusado, HTTP {{ _argocd_patch.status | default('?') }} {{ (_argocd_patch.json | default({})).message | default(_argocd_patch.msg | default('')) | truncate(300) }}"
+            quiet: true
+
+        - name: Volta | Verificar
+          ansible.builtin.include_tasks: esperar.yml
+          vars:
+            _argocd_esp: {app: "{{ argocd_item.app }}", ns: "{{ argocd_item.ns }}", urls: "{{ argocd_item.urls_antigas }}", alvo: "{{ argocd_item.estado_antes }}"}
+
+        - name: Volta | Registrar
+          ansible.builtin.include_tasks: registrar.yml
+          vars:
+            _argocd_reg_item: "{{ argocd_item }}"
+            _argocd_reg_resultado: FALHOU_REVERTIDA
+            _argocd_reg_detalhe: "{{ _argocd_falha }}"
+      rescue:
+        - name: Volta | Registrar volta não confirmada
+          ansible.builtin.include_tasks: registrar.yml
+          vars:
+            _argocd_reg_item: "{{ argocd_item }}"
+            _argocd_reg_resultado: REVERSAO_NAO_CONFIRMADA
+            _argocd_reg_detalhe: "{{ _argocd_falha }} / volta: {{ ansible_failed_result.msg | default('') }}"
+
+        - name: Volta | Parar
+          ansible.builtin.fail:
+            msg: "{{ argocd_item.app }}: a volta não confirmou o estado anterior. Conferir no Argo CD. Lote parado."
+
+    - name: Troca | Parar o lote
+      ansible.builtin.fail:
+        msg: >-
+          FALHOU: {{ _argocd_falha }}. A Application voltou ao estado anterior.
+          Lote parado; as trocadas antes desta continuam trocadas.
+          Para voltá-las: reverter.yml -e registro={{ argocd_registro_dir }} -e confirmar=REVERTER

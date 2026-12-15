@@ -1,0 +1,18 @@
+---
+- name: Reverter | Exigir confirmação explícita
+  ansible.builtin.assert:
+    that: argocd_confirmar == 'REVERTER'
+    fail_msg: "Para alterar o cluster, rode com -e confirmar=REVERTER. Nada foi alterado."
+    quiet: true
+
+- name: Reverter | Uma Application por vez
+  ansible.builtin.include_tasks: reverter_uma.yml
+  loop: "{{ _argocd_lote }}"
+  loop_control:
+    loop_var: argocd_item
+    index_var: argocd_idx
+    label: "{{ argocd_item.app }}"
+
+- name: Reverter | Fim
+  ansible.builtin.debug:
+    msg: "Revertidas e verificadas: {{ _argocd_lote | length }} de {{ _argocd_lote | length }}. Registro: {{ argocd_reverter_registro }}/alteracoes.jsonl"

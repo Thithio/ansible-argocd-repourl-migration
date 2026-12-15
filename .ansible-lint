@@ -1,0 +1,8 @@
+---
+# As quatro roles trocam dados entre si pelo prefixo comum argocd_ / openshift_ (o levantamento
+# entrega argocd_plano para a troca; o login entrega openshift_token). Prefixo por role quebraria isso.
+skip_list:
+  - var-naming[no-role-prefix]
+warn_list:
+  - yaml[line-length]
+  - name[template]

@@ -1,0 +1,18 @@
+{# Cruza o plano atual com o aprovado. Saída YAML de fluxo: {lote, fora, sumiram}. #}
+{% set ns = namespace(lote=[], fora=[], sumiram=[]) %}
+{% set aprov = _argocd_aprovado | selectattr('situacao', 'eq', 'TROCAR') | list %}
+{% for a in _argocd_lote %}
+{%   set m = aprov | selectattr('app', 'eq', a.app) | selectattr('ns', 'eq', a.ns) | list %}
+{%   if m | length == 1 and m[0].ops_apply == a.ops_apply and m[0].estado_antes == a.estado_antes %}
+{%     set ns.lote = ns.lote + [a] %}
+{%   else %}
+{%     set ns.fora = ns.fora + [a.app ~ (': não está no plano aprovado' if m | length == 0 else ': mudou desde o plano aprovado (origem, caminho ou estado)')] %}
+{%   endif %}
+{% endfor %}
+{# Com -e apps=..., só reporta as aprovadas que estão nessa lista (as outras ficam para outra rodada). #}
+{% for m in aprov if (argocd_apps | default([]) | length == 0) or m.app in argocd_apps %}
+{%   if _argocd_lote | selectattr('app', 'eq', m.app) | selectattr('ns', 'eq', m.ns) | list | length == 0 %}
+{%     set ns.sumiram = ns.sumiram + [m.app ~ ': aprovada, mas agora ' ~ ((argocd_plano | selectattr('app', 'eq', m.app) | map(attribute='situacao') | first) | default('não aparece mais na origem antiga'))] %}
+{%   endif %}
+{% endfor %}
+{{ {'lote': ns.lote, 'fora': ns.fora, 'sumiram': ns.sumiram} | to_json }}

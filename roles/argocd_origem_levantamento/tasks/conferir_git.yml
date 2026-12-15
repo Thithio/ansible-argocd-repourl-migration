@@ -1,0 +1,114 @@
+---
+- name: Git | Repositórios e revisões a clonar
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_git_alvos: "{{ lookup('ansible.builtin.template', 'git_alvos.j2') | from_yaml | default([], true) | unique }}"
+
+- name: Git | Credencial temporária (arquivo 0600 na pasta temporária, apagado no fim)
+  ansible.builtin.copy:
+    dest: "{{ _argocd_tmp.path }}/{{ item.lado }}.gitconfig"
+    mode: "0600"
+    content: |
+      [http]
+      {% if item.usuario | length > 0 %}
+        extraHeader = Authorization: Basic {{ (item.usuario ~ ':' ~ item.senha) | b64encode }}
+      {% endif %}
+        lowSpeedLimit = 1000
+        lowSpeedTime = 60
+      [credential]
+        helper =
+  loop:
+    - {lado: novo, usuario: "{{ argocd_git_usuario }}", senha: "{{ argocd_git_senha }}"}
+    - {lado: antigo, usuario: "{{ argocd_git_usuario_antigo }}", senha: "{{ argocd_git_senha_antigo }}"}
+  no_log: true
+  when: _argocd_git_alvos | length > 0
+
+- name: Git | Clone raso no repositório novo (só leitura)
+  ansible.builtin.git:
+    repo: "{{ item.url }}"
+    dest: "{{ item.dir }}"
+    version: "{{ item.rev }}"
+    depth: 1
+    single_branch: true
+  environment:
+    GIT_CONFIG_GLOBAL: "{{ _argocd_tmp.path }}/novo.gitconfig"
+    GIT_TERMINAL_PROMPT: "0"
+  loop: "{{ _argocd_git_alvos | selectattr('lado', 'eq', 'novo') | list }}"
+  loop_control:
+    label: "{{ item.url }} @ {{ item.rev }}"
+  register: _argocd_git_novo
+  failed_when: false
+  changed_when: false
+
+- name: Git | Parar se o login foi recusado no repositório novo (evita bloquear a conta)
+  ansible.builtin.fail:
+    msg: "Login recusado no git ({{ argocd_origem_nova }}). Confira usuário e senha. Nada foi alterado."
+  when: >-
+    argocd_git_usuario | length > 0 and
+    _argocd_git_novo.results | default([]) | map(attribute='msg', default='') | map('string')
+    | select('search', 'Authentication failed|could not read Username|HTTP Basic: Access denied') | list | length > 0
+
+- name: Git | Clone raso no repositório antigo (para comparar o conteúdo)
+  ansible.builtin.git:
+    repo: "{{ item.url }}"
+    dest: "{{ item.dir }}"
+    version: "{{ item.rev }}"
+    depth: 1
+    single_branch: true
+  environment:
+    GIT_CONFIG_GLOBAL: "{{ _argocd_tmp.path }}/antigo.gitconfig"
+    GIT_TERMINAL_PROMPT: "0"
+  loop: "{{ _argocd_git_alvos | selectattr('lado', 'eq', 'antigo') | list }}"
+  loop_control:
+    label: "{{ item.url }} @ {{ item.rev }}"
+  register: _argocd_git_antigo
+  failed_when: false
+  changed_when: false
+
+- name: Git | Situação de cada clone
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_clone: "{{ lookup('ansible.builtin.template', 'clones.j2') | from_yaml | default({}, true) }}"
+
+- name: Git | Branch padrão de cada clone (HEAD)
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.slurp:
+    src: "{{ item.key }}/.git/HEAD"
+  loop: "{{ _argocd_clone | dict2items | selectattr('value.ok') | list }}"
+  loop_control:
+    label: "{{ item.value.url }}"
+  register: _argocd_git_head
+
+- name: Git | Caminhos a conferir no repositório novo (PATH e arquivos de values)
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_stat_alvos: "{{ lookup('ansible.builtin.template', 'stat_alvos.j2') | from_yaml | default([], true) }}"
+
+# Sem loop por caminho: com a verbosidade ligada no ansible.cfg, cada item de loop imprime
+# várias linhas (centenas num cluster grande). A existência é testada no controlador (os clones estão
+# nele: a automação roda em localhost) e um único find varre todos os PATH de uma vez.
+- name: Git | Conferir se cada caminho existe
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_stat: "{{ lookup('ansible.builtin.template', 'stat_resultado.j2') | from_json }}"
+
+- name: Git | PATH a comparar nos dois lados
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_find_alvos: "{{ lookup('ansible.builtin.template', 'find_alvos.j2') | from_yaml | default([], true) }}"
+
+- name: Git | Arquivos de todos os PATH, nos dois lados, com checksum (um find só)
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.find:
+    paths: "{{ _argocd_find_alvos | map(attribute='raiz') | unique | list }}"
+    recurse: true
+    hidden: true
+    file_type: file
+    get_checksum: true
+  register: _argocd_find_todos
+  when: _argocd_find_alvos | length > 0
+
+- name: Git | Separar os arquivos por fonte e lado
+  no_log: "{{ not (argocd_detalhar | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_find: "{{ lookup('ansible.builtin.template', 'find_resultado.j2') | from_json }}"

@@ -1,0 +1,70 @@
+---
+- name: Login | Conferir variáveis
+  ansible.builtin.assert:
+    that:
+      - openshift_api is match('https://')
+      - openshift_usuario | length > 0
+      - openshift_senha | length > 0
+    fail_msg: "openshift_api (https://...), usuário e senha são obrigatórios."
+    quiet: true
+  no_log: true
+
+- name: Login | Marcar o início (o logout procura o token criado a partir daqui, com 5 min de folga de relógio)
+  ansible.builtin.set_fact:
+    openshift_login_desde: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(second=(('%s' | strftime) | int) - 300, utc=true) }}"
+
+- name: Login | Descobrir o servidor OAuth do cluster
+  ansible.builtin.uri:
+    url: "{{ openshift_api }}/.well-known/oauth-authorization-server"
+    ca_path: "{{ openshift_ca_path | default(omit, true) }}"
+    timeout: "{{ openshift_timeout_s }}"
+  register: _openshift_wk
+  check_mode: false
+
+- name: Login | Autenticar com usuário e senha
+  ansible.builtin.uri:
+    url: "{{ _openshift_wk.json.authorization_endpoint }}?response_type=token&client_id=openshift-challenging-client"
+    url_username: "{{ openshift_usuario }}"
+    url_password: "{{ openshift_senha }}"
+    force_basic_auth: true
+    headers:
+      X-CSRF-Token: "1"
+    follow_redirects: none
+    status_code: [302, 401, 403]
+    ca_path: "{{ openshift_ca_path | default(omit, true) }}"
+    timeout: "{{ openshift_timeout_s }}"
+  register: _openshift_auth
+  no_log: true
+  check_mode: false
+
+- name: Login | Parar se o login foi recusado
+  ansible.builtin.fail:
+    msg: "Login recusado pelo OpenShift ({{ openshift_api }}): usuário ou senha. Nada foi feito."
+  when: _openshift_auth.status != 302 or 'access_token=' not in (_openshift_auth.location | default(''))
+
+- name: Login | Guardar o token só na memória
+  ansible.builtin.set_fact:
+    openshift_token: "{{ _openshift_auth.location | regex_search('access_token=([^&]+)', '\\1') | first }}"
+  no_log: true
+
+- name: Login | Conferir quem está logado
+  ansible.builtin.uri:
+    url: "{{ openshift_api }}/apis/user.openshift.io/v1/users/~"
+    headers:
+      Authorization: "Bearer {{ openshift_token }}"
+    ca_path: "{{ openshift_ca_path | default(omit, true) }}"
+    timeout: "{{ openshift_timeout_s }}"
+  register: _openshift_eu
+  failed_when: false
+  no_log: true
+  check_mode: false
+
+- name: Login | Conferir o token
+  ansible.builtin.assert:
+    that: _openshift_eu.status | default(0) == 200
+    fail_msg: "Token recusado pela API ({{ openshift_api }}): HTTP {{ _openshift_eu.status | default('?') }} {{ _openshift_eu.msg | default('') | truncate(200) }}"
+    quiet: true
+
+- name: Login | Resultado
+  ansible.builtin.debug:
+    msg: "Logado em {{ openshift_api }} como {{ _openshift_eu.json.metadata.name }} (token só na memória)."

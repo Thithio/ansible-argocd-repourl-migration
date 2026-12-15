@@ -1,0 +1,84 @@
+---
+- name: Troca | Situação de cada Application
+  ansible.builtin.debug:
+    msg: "{{ argocd_plano | map(attribute='linha') | list }}"
+
+- name: Troca | Selecionar as prontas para trocar
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_lote: "{{ argocd_plano | selectattr('situacao', 'eq', 'TROCAR') | list }}"
+
+- name: Troca | Plano aprovado
+  when: argocd_plano_aprovado | length > 0
+  block:
+    - name: Troca | Ler o plano aprovado
+      no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+      ansible.builtin.slurp:
+        src: "{{ argocd_plano_aprovado }}/plano.json"
+      register: _argocd_aprovado_raw
+
+    - name: Troca | Ficar só com o que foi aprovado e não mudou
+      ansible.builtin.set_fact:
+        _argocd_filtro: "{{ lookup('ansible.builtin.template', 'filtrar_aprovado.j2', template_vars={'_argocd_aprovado': _argocd_aprovado_raw.content | b64decode | from_json}) | from_json }}"
+      no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"
+
+    - name: Troca | Comparação com o plano aprovado
+      ansible.builtin.debug:
+        msg: >-
+          {{ ['Aprovado (' ~ argocd_plano_aprovado ~ '): ' ~ (_argocd_filtro.lote | length) ~ ' de ' ~ (_argocd_lote | length) ~ ' prontas serão consideradas.']
+             + (_argocd_filtro.fora | map('regex_replace', '^', 'FORA      ') | list)
+             + (_argocd_filtro.sumiram | map('regex_replace', '^', 'SUMIU     ') | list) }}
+
+    - name: Troca | Aplicar só o aprovado
+      no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+      ansible.builtin.set_fact:
+        _argocd_lote: "{{ _argocd_filtro.lote }}"
+
+- name: Troca | Nada a trocar
+  ansible.builtin.debug:
+    msg: "Nenhuma Application pronta para trocar. Nada foi alterado."
+  when: _argocd_lote | length == 0
+
+- name: Troca | Testar e trocar
+  when: _argocd_lote | length > 0
+  block:
+    - name: Troca | Teste no servidor (dry-run) de todos os patches; nada é gravado
+      ansible.builtin.uri:
+        url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ item.ns }}/applications/{{ item.app }}?dryRun=All"
+        method: PATCH
+        headers:
+          Authorization: "Bearer {{ argocd_token }}"
+          Content-Type: application/json-patch+json
+        body_format: json
+        body: "{{ item.ops_apply }}"
+        ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+        timeout: "{{ argocd_http_timeout_s }}"
+      loop: "{{ _argocd_lote }}"
+      loop_control:
+        label: "{{ item.app }}"
+      register: _argocd_dry
+      failed_when: false
+      no_log: true
+      check_mode: false
+
+    - name: Troca | Parar se o servidor recusou algum patch
+      ansible.builtin.assert:
+        that: _argocd_dry.results | rejectattr('status', 'eq', 200) | list | length == 0
+        fail_msg: >-
+          Dry-run recusado em:
+          {% for r in _argocd_dry.results | rejectattr('status', 'eq', 200) %}{{ r.item.app }} (HTTP {{ r.status }}{{ ', mudou desde o levantamento' if r.status == 422 else '' }}: {{ (r.json | default({})).message | default(r.msg | default('')) | truncate(200) }}); {% endfor %}
+          Nada foi alterado.
+        quiet: true
+
+    - name: Troca | Resultado do dry-run
+      ansible.builtin.debug:
+        msg: "Dry-run ok em {{ _argocd_lote | length }}. Uma por vez: patch, refresh, espera até {{ argocd_timeout_verificacao_s }} s pelo mesmo estado de antes; se falhar, volta aquela e para."
+
+    - name: Troca | Modo dry-run, parando aqui
+      ansible.builtin.debug:
+        msg: "modo=dry-run: nada foi alterado. Para trocar: -e modo=aplicar -e confirmar=APLICAR"
+      when: argocd_modo != 'aplicar'
+
+    - name: Troca | Aplicar (só com modo=aplicar)
+      ansible.builtin.include_tasks: aplicar.yml
+      when: argocd_modo == 'aplicar'

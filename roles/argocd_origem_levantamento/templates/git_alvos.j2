@@ -1,0 +1,8 @@
+[
+{% for f in argocd_fontes if f.tipo == 'git' %}
+{{ {'lado': 'novo', 'url': f.url_nova, 'rev': f.rev, 'dir': f.dir_nova} | to_json }},
+{% if (argocd_comparar_conteudo | bool) %}
+{{ {'lado': 'antigo', 'url': f.url_antiga, 'rev': f.rev, 'dir': f.dir_antiga} | to_json }},
+{% endif %}
+{% endfor %}
+]

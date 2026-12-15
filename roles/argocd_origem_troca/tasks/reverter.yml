@@ -1,0 +1,78 @@
+---
+- name: Reverter | Conferir variáveis
+  ansible.builtin.assert:
+    that: argocd_reverter_registro | length > 0
+    fail_msg: "Informe a pasta da execução que fez a troca: -e registro=<pasta>"
+    quiet: true
+
+- name: Reverter | Ler o registro da troca
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.slurp:
+    src: "{{ argocd_reverter_registro }}/alteracoes.jsonl"
+  register: _argocd_reg_raw
+
+- name: Reverter | Montar a lista
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_reg: "{{ (_argocd_reg_raw.content | b64decode).splitlines() | select | map('from_json') | list }}"
+
+- name: Reverter | Applications a voltar
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_lote: "{{ lookup('ansible.builtin.template', 'a_reverter.j2') | from_yaml | default([], true) }}"
+
+- name: Reverter | Lista
+  ansible.builtin.debug:
+    msg: "{{ ['Nada a reverter (nenhuma Application trocada pendente nesse registro).'] if _argocd_lote | length == 0 else (_argocd_lote | map(attribute='linha') | map('regex_replace', '^\\S+\\s+', 'VOLTAR    ') | list) }}"
+
+- name: Reverter | Testar e voltar
+  when: _argocd_lote | length > 0
+  block:
+    - name: Reverter | Teste no servidor (dry-run) de todos; nada é gravado
+      ansible.builtin.uri:
+        url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ item.ns }}/applications/{{ item.app }}?dryRun=All"
+        method: PATCH
+        headers:
+          Authorization: "Bearer {{ argocd_token }}"
+          Content-Type: application/json-patch+json
+        body_format: json
+        body: "{{ item.ops_back }}"
+        ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+        timeout: "{{ argocd_http_timeout_s }}"
+      loop: "{{ _argocd_lote }}"
+      loop_control:
+        label: "{{ item.app }}"
+      register: _argocd_dry
+      failed_when: false
+      no_log: true
+      check_mode: false
+
+    - name: Reverter | Parar se o servidor recusou por outro motivo
+      ansible.builtin.assert:
+        that: _argocd_dry.results | rejectattr('status', 'in', [200, 422]) | list | length == 0
+        fail_msg: >-
+          Dry-run recusado em:
+          {% for r in _argocd_dry.results | rejectattr('status', 'in', [200, 422]) %}{{ r.item.app }} (HTTP {{ r.status }}: {{ (r.json | default({})).message | default(r.msg | default('')) | truncate(200) }}); {% endfor %}
+          Nada foi alterado.
+        quiet: true
+
+    - name: Reverter | Pular as que já não estão na origem nova (alguém mudou depois da troca)
+      ansible.builtin.debug:
+        msg: "PULADA {{ item.item.app }}: já não aponta para {{ item.item.urls_novas | join(', ') }}; nada a voltar nela."
+      loop: "{{ _argocd_dry.results | selectattr('status', 'eq', 422) | list }}"
+      loop_control:
+        label: "{{ item.item.app }}"
+
+    - name: Reverter | Ficar só com as que podem voltar
+      no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+      ansible.builtin.set_fact:
+        _argocd_lote: "{{ _argocd_dry.results | selectattr('status', 'eq', 200) | map(attribute='item') | list }}"
+
+    - name: Reverter | Modo dry-run, parando aqui
+      ansible.builtin.debug:
+        msg: "modo=dry-run: nada foi alterado. Para voltar: -e modo=aplicar -e confirmar=REVERTER"
+      when: argocd_modo != 'aplicar'
+
+    - name: Reverter | Voltar (só com modo=aplicar)
+      ansible.builtin.include_tasks: reverter_aplicar.yml
+      when: argocd_modo == 'aplicar'

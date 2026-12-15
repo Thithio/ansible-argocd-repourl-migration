@@ -1,0 +1,8 @@
+[
+{% for f in argocd_fontes if f.tipo == 'git' and ((_argocd_clone[f.dir_nova] | default({})).ok | default(false)) %}
+{{ {'id': f.id, 'tipo': 'path', 'p': f.dir_nova ~ '/' ~ f.path} | to_json }},
+{% for vf in f.value_files if not vf.startswith('$') %}
+{{ {'id': f.id, 'tipo': 'values', 'vf': vf, 'p': f.dir_nova ~ '/' ~ f.path ~ '/' ~ vf} | to_json }},
+{% endfor %}
+{% endfor %}
+]

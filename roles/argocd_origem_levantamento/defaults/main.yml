@@ -1,0 +1,24 @@
+---
+# Levantamento (somente leitura): quais Applications do Argo CD usam a origem antiga e se
+# a origem nova tem o mesmo conteúdo. Origem = prefixo de URL de repositório git ou Helm.
+argocd_api: ""                 # https://api.<cluster>:6443
+argocd_ca_path: ""             # CA da API; vazio = CAs do sistema
+argocd_token: ""               # token da API (role openshift_oauth_login ou ServiceAccount)
+argocd_namespace: argocd       # namespace onde ficam as Applications
+argocd_origem_antiga: ""       # prefixo, ex.: https://git.example.com/
+argocd_origem_nova: ""         # prefixo, ex.: https://gitlab.example.com/
+# Repositórios que mudam de caminho na origem nova (opcional): {url antiga: url nova}.
+# Vale antes da troca de prefixo; ".git" e "/" no fim da url antiga não fazem diferença.
+argocd_mapa_repositorios: {}
+argocd_apps: []                # nomes das Applications; vazio = todas
+argocd_comparar_conteudo: true # compara o PATH (git) ou o digest do chart (Helm) com a origem antiga
+argocd_git_usuario: ""         # vazio = acesso anônimo (repositórios públicos)
+argocd_git_senha: ""
+argocd_git_usuario_antigo: "{{ argocd_git_usuario }}"
+argocd_git_senha_antigo: "{{ argocd_git_senha }}"
+argocd_helm_ca_path: ""        # CA do repositório Helm; vazio = CAs do sistema
+argocd_registro_dir: ""        # pasta onde gravar o relatório desta execução
+argocd_incluir_divergentes: false
+argocd_incluir_nao_saudaveis: false
+argocd_http_timeout_s: 30
+argocd_detalhar: false        # true mostra o resultado das tarefas internas volumosas (depuração)

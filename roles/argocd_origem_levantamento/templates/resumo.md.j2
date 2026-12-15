@@ -1,0 +1,30 @@
+# Levantamento da origem do Argo CD
+
+- Cluster: `{{ argocd_api }}`, namespace `{{ argocd_namespace }}`
+- Origem antiga: `{{ argocd_origem_antiga }}` -> nova: `{{ argocd_origem_nova }}`
+{% if argocd_mapa_repositorios | length > 0 %}
+- Repositórios com caminho próprio (mapa): {{ argocd_mapa_repositorios | length }}
+{% endif %}
+- Data: {{ '%d/%m/%Y %H:%M' | strftime }}
+- Applications lidas: {{ _argocd_apps_resp.json['items'] | length }}
+- Com a origem antiga: {{ argocd_plano | length }} Application(s), {{ argocd_resultado | length }} fonte(s)
+- Fontes presentes na origem nova: {{ argocd_resultado | selectattr('status', 'eq', 'OK') | list | length }}
+- Fontes ausentes: {{ argocd_resultado | rejectattr('status', 'eq', 'OK') | list | length }}
+- Conteúdo idêntico: {{ argocd_resultado | selectattr('conteudo', 'eq', 'IDENTICO') | list | length }}, divergente: {{ argocd_resultado | selectattr('conteudo', 'eq', 'DIVERGENTE') | list | length }}, não comparado: {{ argocd_resultado | selectattr('conteudo', 'eq', 'NAO_COMPARADO') | list | length }}
+
+## Para aprovar
+
+Revise a tabela abaixo e o `presentes.csv`. Para trocar exatamente as marcadas TROCAR (nada além delas, e só se não mudarem até lá):
+
+```
+troca.yml -e aprovado={{ argocd_registro_dir }} -e modo=dry-run
+troca.yml -e aprovado={{ argocd_registro_dir }} -e confirmar=APLICAR
+```
+
+## Situação por Application
+
+| Situação | Application | Project | Namespace | Path/chart | Estado | Motivo |
+|---|---|---|---|---|---|---|
+{% for p in argocd_plano %}
+| {{ p.situacao }} | {{ p.app }} | {{ p.project }} | {{ p.destino }} | {{ p.onde }} | {{ p.estado_antes.sync }}/{{ p.estado_antes.health }} | {{ p.motivo | replace('|', '/') }} |
+{% endfor %}

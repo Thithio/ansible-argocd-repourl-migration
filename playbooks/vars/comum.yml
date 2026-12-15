@@ -1,0 +1,23 @@
+---
+# Liga as credenciais digitadas e as opções de linha de comando às variáveis das roles.
+# Dados do ambiente (API, CA, namespace, origens) vêm do inventário: inventories/<ambiente>/group_vars/argocd.yml
+# Credenciais também podem vir do ambiente (CI): ARGOCD_K8S_TOKEN, ARGOCD_GIT_USUARIO, ARGOCD_GIT_SENHA.
+openshift_api: "{{ argocd_api }}"
+openshift_ca_path: "{{ argocd_ca_path | default('') }}"
+openshift_usuario: "{{ usuario | default('', true) }}"
+openshift_senha: "{{ senha | default('', true) }}"
+# openshift = login com usuário e senha pelo OAuth; token = token de ServiceAccount em ARGOCD_K8S_TOKEN (qualquer Kubernetes)
+argocd_token: "{{ lookup('ansible.builtin.env', 'ARGOCD_K8S_TOKEN') if argocd_autenticacao | default('openshift') == 'token' else openshift_token | default('') }}"
+argocd_git_usuario: "{{ git_usuario | default(lookup('ansible.builtin.env', 'ARGOCD_GIT_USUARIO'), true) | default(usuario, true) | default('', true) }}"
+argocd_git_senha: "{{ git_senha | default(lookup('ansible.builtin.env', 'ARGOCD_GIT_SENHA'), true) | default(senha, true) | default('', true) }}"
+argocd_git_usuario_antigo: "{{ git_usuario_antigo | default(argocd_git_usuario) }}"
+argocd_git_senha_antigo: "{{ git_senha_antigo | default(argocd_git_senha) }}"
+argocd_apps: "{{ ((apps.split(',') if apps is string else apps) | map('trim') | reject('eq', '') | list) if apps is defined else [] }}"
+argocd_detalhar: "{{ detalhar | default(false) | bool }}"
+# Pastas aceitam caminho relativo à pasta de onde o ansible-playbook foi chamado.
+argocd_plano_aprovado: "{{ '' if (aprovado | default('') | length == 0) else (aprovado if aprovado is abs else (lookup('env', 'PWD') ~ '/' ~ aprovado)) }}"
+argocd_modo: "{{ modo | default('aplicar') }}"
+argocd_confirmar: "{{ confirmar | default('') }}"
+argocd_reverter_registro: "{{ '' if (registro | default('') | length == 0) else (registro if registro is abs else (lookup('env', 'PWD') ~ '/' ~ registro)) }}"
+argocd_validar_registro: "{{ '' if (registro | default('') | length == 0) else (registro if registro is abs else (lookup('env', 'PWD') ~ '/' ~ registro)) }}"
+argocd_registro_base: "{{ playbook_dir | dirname }}/logs/{{ argocd_ambiente | default('cluster') }}"

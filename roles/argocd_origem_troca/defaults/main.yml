@@ -1,0 +1,16 @@
+---
+# Troca (e volta) da origem das Applications, uma por vez, com verificação e volta automática.
+argocd_api: ""
+argocd_ca_path: ""
+argocd_token: ""
+argocd_plano: []                 # vem da role argocd_origem_levantamento
+argocd_modo: dry-run             # dry-run = só testa no servidor; aplicar = troca de verdade
+argocd_confirmar: ""             # precisa ser APLICAR (troca) ou REVERTER (volta)
+argocd_registro_dir: ""          # onde fica o alteracoes.jsonl desta execução
+argocd_reverter_registro: ""     # reverter: pasta da execução que fez a troca
+argocd_apps: []                  # reverter: só estas (vazio = todas do registro)
+argocd_timeout_verificacao_s: 180
+argocd_intervalo_s: 5
+argocd_http_timeout_s: 30
+argocd_plano_aprovado: ""         # pasta de um levantamento revisado: só troca o que estiver nele, igual
+argocd_exigir_aprovacao: false    # true (ex.: produção): aplicar sem plano aprovado é recusado

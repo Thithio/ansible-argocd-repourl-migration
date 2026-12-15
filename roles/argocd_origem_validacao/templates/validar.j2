@@ -1,0 +1,28 @@
+{# restam: Applications que ainda usam a origem antiga; drift: trocadas que não estão mais na nova ou não estão saudáveis. #}
+{% set apps = _argocd_apps_resp.json['items'] | selectattr('metadata.name', 'defined') | list %}
+{% set v = namespace(restam=[], drift=[]) %}
+{% for app in apps if (argocd_apps | length == 0 or app.metadata.name in argocd_apps) %}
+{% set srcs = app.spec.sources | default([app.spec.source | default({})], true) %}
+{% if srcs | map(attribute='repoURL', default='') | select('match', argocd_origem_antiga | regex_escape) | list | length > 0 %}
+{% set v.restam = v.restam + [app.metadata.name] %}
+{% endif %}
+{% endfor %}
+{% for r in _argocd_trocadas %}
+{% set a = apps | selectattr('metadata.name', 'eq', r.app) | list %}
+{% if not a %}
+{% set v.drift = v.drift + [r.app ~ ': não existe mais'] %}
+{% else %}
+{% set srcs = a[0].spec.sources | default([a[0].spec.source | default({})], true) %}
+{% set cmp = (a[0].status | default({})).sync | default({}) %}
+{% set cmps = (cmp.comparedTo | default({})).sources | default([(cmp.comparedTo | default({})).source | default({})]) %}
+{% set st = cmp.status | default('?') ~ '/' ~ ((a[0].status | default({})).health | default({})).status | default('?') %}
+{% if r.urls_novas | difference(srcs | map(attribute='repoURL', default='') | list) | length > 0 %}
+{% set v.drift = v.drift + [r.app ~ ': spec não aponta mais para ' ~ r.urls_novas | join(', ')] %}
+{% elif r.urls_novas | difference(cmps | map(attribute='repoURL', default='') | list) | length > 0 %}
+{% set v.drift = v.drift + [r.app ~ ': Argo CD ainda não comparou com a origem nova'] %}
+{% elif st != r.estado_antes.sync ~ '/' ~ r.estado_antes.health %}
+{% set v.drift = v.drift + [r.app ~ ': estado ' ~ st ~ ' (era ' ~ r.estado_antes.sync ~ '/' ~ r.estado_antes.health ~ ')'] %}
+{% endif %}
+{% endif %}
+{% endfor %}
+{{ {'lidas': apps | length, 'restam': v.restam, 'drift': v.drift, 'conferidas': _argocd_trocadas | length} | to_json }}

@@ -1,0 +1,13 @@
+---
+# Qualquer Kubernetes: token de ServiceAccount em ARGOCD_K8S_TOKEN (ver examples/rbac-serviceaccount.yaml).
+argocd_ambiente: exemplo-kubernetes
+argocd_autenticacao: token
+argocd_api: https://k8s.example.com:6443
+# argocd_ca_path: "{{ inventory_dir }}/files/ca.pem"
+argocd_namespace: argocd
+argocd_origem_antiga: https://gitlab.example.com/
+argocd_origem_nova: https://github.com/minha-org/
+# Só para repositórios que mudam de caminho; os outros seguem a troca de prefixo acima.
+argocd_mapa_repositorios:
+  https://gitlab.example.com/plataforma/apps/loja.git: https://github.com/minha-org/loja.git
+argocd_exigir_aprovacao: true

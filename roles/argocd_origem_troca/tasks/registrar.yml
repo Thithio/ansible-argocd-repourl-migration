@@ -1,0 +1,8 @@
+---
+# Acrescenta uma linha ao alteracoes.jsonl (base do reverter). Vars: _argocd_reg_item, _argocd_reg_resultado.
+- name: Registro | {{ _argocd_reg_resultado }}
+  ansible.builtin.lineinfile:
+    path: "{{ argocd_registro_dir }}/alteracoes.jsonl"
+    line: "{{ _argocd_reg_item | combine({'resultado': _argocd_reg_resultado, 'quando': '%Y-%m-%d %H:%M:%S' | strftime, 'detalhe': _argocd_reg_detalhe | default('')}) | to_json }}"
+    create: true
+    mode: "0640"

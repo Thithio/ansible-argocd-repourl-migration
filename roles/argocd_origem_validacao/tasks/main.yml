@@ -1,0 +1,63 @@
+---
+- name: Validação | Ler as Applications
+  ansible.builtin.uri:
+    url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_namespace }}/applications"
+    headers:
+      Authorization: "Bearer {{ argocd_token }}"
+    ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+    timeout: "{{ argocd_http_timeout_s }}"
+  register: _argocd_apps_resp
+  failed_when: false
+  no_log: true
+  check_mode: false
+
+- name: Validação | Conferir a leitura (namespace e permissão)
+  ansible.builtin.assert:
+    that:
+      - _argocd_apps_resp.status | default(0) == 200
+      - _argocd_apps_resp.json['items'] | default([]) | length > 0
+    fail_msg: >-
+      {% if _argocd_apps_resp.status | default(0) != 200 %}Applications: HTTP {{ _argocd_apps_resp.status | default('?') }}
+      {{ (_argocd_apps_resp.json | default({})).message | default(_argocd_apps_resp.msg | default('')) | truncate(300) }}
+      {% else %}Nenhuma Application no namespace {{ argocd_namespace }}: confira argocd_namespace no inventário.{% endif %}
+    quiet: true
+
+- name: Validação | Ler o registro da troca (se informado)
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.slurp:
+    src: "{{ argocd_validar_registro }}/alteracoes.jsonl"
+  register: _argocd_val_raw
+  when: argocd_validar_registro | length > 0
+
+- name: Validação | Applications trocadas segundo o registro
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_trocadas: >-
+      {{ [] if argocd_validar_registro | length == 0 else
+         ((_argocd_val_raw.content | b64decode).splitlines() | select | map('from_json') | list
+          | groupby('app') | map(attribute='1') | map('last') | selectattr('resultado', 'eq', 'APLICADA') | list) }}
+
+- name: Validação | Conferir
+  no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+  ansible.builtin.set_fact:
+    _argocd_validacao: "{{ lookup('ansible.builtin.template', 'validar.j2') | from_yaml }}"
+
+- name: Validação | Gravar o resultado
+  ansible.builtin.copy:
+    content: "{{ _argocd_validacao | to_nice_json }}\n"
+    dest: "{{ argocd_registro_dir }}/validacao.json"
+    mode: "0640"
+  when: argocd_registro_dir | length > 0
+
+- name: Validação | Resultado
+  ansible.builtin.debug:
+    msg:
+      - "Applications lidas: {{ _argocd_validacao.lidas }}"
+      - "Ainda com origem {{ argocd_origem_antiga }}: {{ _argocd_validacao.restam | length }} {{ _argocd_validacao.restam }}"
+      - "Trocadas conferidas: {{ _argocd_validacao.conferidas }}; com drift: {{ _argocd_validacao.drift | length }}"
+
+- name: Validação | Reprovar se houver drift
+  ansible.builtin.assert:
+    that: _argocd_validacao.drift | length == 0
+    fail_msg: "Drift: {{ _argocd_validacao.drift }}"
+    success_msg: "Sem drift nas Applications trocadas."

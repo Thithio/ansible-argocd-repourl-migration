@@ -1,0 +1,12 @@
+---
+# Etapa 3/3: validação final, somente leitura. Pode rodar a qualquer hora (aceite, auditoria, drift).
+argocd_api: ""
+argocd_ca_path: ""
+argocd_token: ""
+argocd_namespace: argocd
+argocd_origem_antiga: ""
+argocd_origem_nova: ""
+argocd_apps: []
+argocd_validar_registro: ""   # pasta de uma troca: confere se as trocadas continuam na origem nova e saudáveis
+argocd_registro_dir: ""
+argocd_http_timeout_s: 30

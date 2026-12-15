@@ -1,0 +1,21 @@
+---
+- name: Troca | Exigir confirmação explícita
+  ansible.builtin.assert:
+    that: argocd_confirmar == 'APLICAR'
+    fail_msg: "Para alterar o cluster, rode com -e confirmar=APLICAR. Nada foi alterado."
+    quiet: true
+
+- name: Troca | Uma Application por vez
+  ansible.builtin.include_tasks: troca_uma.yml
+  loop: "{{ _argocd_lote }}"
+  loop_control:
+    loop_var: argocd_item
+    index_var: argocd_idx
+    label: "{{ argocd_item.app }}"
+
+- name: Troca | Fim
+  ansible.builtin.debug:
+    msg:
+      - "Trocadas e verificadas: {{ _argocd_lote | length }} de {{ _argocd_lote | length }}."
+      - "Registro: {{ argocd_registro_dir }}/alteracoes.jsonl"
+      - "Para voltar: reverter.yml -e registro={{ argocd_registro_dir }} -e confirmar=REVERTER"

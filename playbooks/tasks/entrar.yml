@@ -1,0 +1,19 @@
+---
+# Deixa argocd_token pronto, conforme argocd_autenticacao (openshift ou token).
+- name: Entrar | Conferir a forma de autenticação
+  ansible.builtin.assert:
+    that: argocd_autenticacao | default('openshift') in ['openshift', 'token']
+    fail_msg: "argocd_autenticacao aceita openshift ou token. Nada foi feito."
+    quiet: true
+
+- name: Entrar | Login no OpenShift
+  ansible.builtin.include_role:
+    name: openshift_oauth_login
+  when: argocd_autenticacao | default('openshift') == 'openshift'
+
+- name: Entrar | Token de ServiceAccount informado
+  ansible.builtin.assert:
+    that: argocd_token | length > 0
+    fail_msg: "argocd_autenticacao=token: exporte ARGOCD_K8S_TOKEN com o token da ServiceAccount. Nada foi feito."
+    quiet: true
+  when: argocd_autenticacao | default('openshift') == 'token'

@@ -1,0 +1,67 @@
+---
+# Etapas 1 e 2/3: levantamento, dry-run de todos e troca uma por vez com verificação e volta automática.
+# Uso, na raiz do repositório:
+# Teste:  ansible-playbook -i inventories/<ambiente>/hosts.ini playbooks/troca.yml -e modo=dry-run
+# Trocar: ansible-playbook -i inventories/<ambiente>/hosts.ini playbooks/troca.yml -e confirmar=APLICAR [-e apps=a,b]
+# Com aprovação (obrigatória onde argocd_exigir_aprovacao: true): acrescente -e aprovado=<pasta do levantamento revisado>
+- name: Argo CD | troca da origem
+  hosts: argocd
+  gather_facts: false
+  any_errors_fatal: true
+  vars_prompt:
+    - name: usuario
+      prompt: "Usuário (git e, se for o caso, OpenShift; Enter = repositórios públicos)"
+      private: false
+    - name: senha
+      prompt: "Senha"
+      private: true
+      unsafe: true
+  vars_files:
+    - vars/comum.yml
+  tasks:
+    - name: Execução | Confirmar a intenção antes de qualquer login
+      ansible.builtin.assert:
+        that: argocd_modo == 'dry-run' or (argocd_modo == 'aplicar' and argocd_confirmar == 'APLICAR')
+        fail_msg: "Use -e modo=dry-run para testar ou -e confirmar=APLICAR para trocar. Nada foi feito."
+        quiet: true
+
+    - name: "Execução | Exigir plano aprovado onde o inventário pede (argocd_exigir_aprovacao)"
+      ansible.builtin.assert:
+        that: argocd_modo != 'aplicar' or argocd_plano_aprovado | length > 0
+        fail_msg: >-
+          Neste ambiente a troca só aplica um levantamento revisado: rode levantamento.yml, confira
+          resumo.md e presentes.csv na pasta gerada e passe -e aprovado=<essa pasta>. Nada foi feito.
+        quiet: true
+      when: argocd_exigir_aprovacao | default(false) | bool
+
+    - name: Execução | Conferir o plano aprovado
+      no_log: "{{ not (argocd_detalhar | default(false) | bool) }}"   # volumoso; -e detalhar=true mostra
+      ansible.builtin.stat:
+        path: "{{ argocd_plano_aprovado }}/plano.json"
+      register: _argocd_aprovado_stat
+      when: argocd_plano_aprovado | length > 0
+
+    - name: Execução | O plano aprovado existe
+      ansible.builtin.assert:
+        that: _argocd_aprovado_stat.stat.exists
+        fail_msg: "Não achei {{ argocd_plano_aprovado }}/plano.json (use a pasta de um levantamento). Nada foi feito."
+        quiet: true
+      when: argocd_plano_aprovado | length > 0
+
+    - name: Execução | Pasta de registro desta execução
+      ansible.builtin.set_fact:
+        argocd_registro_dir: "{{ argocd_registro_base }}-troca-{{ '%Y%m%d-%H%M%S' | strftime }}"
+
+    - name: Execução | Login, levantamento, troca e logout
+      block:
+        - name: Execução | Entrar no cluster
+          ansible.builtin.include_tasks: tasks/entrar.yml
+        - name: Execução | Levantamento (pré-validação)
+          ansible.builtin.include_role:
+            name: argocd_origem_levantamento
+        - name: Execução | Troca (pós-validação com volta automática)
+          ansible.builtin.include_role:
+            name: argocd_origem_troca
+      always:
+        - name: Execução | Sair do cluster
+          ansible.builtin.include_tasks: tasks/sair.yml

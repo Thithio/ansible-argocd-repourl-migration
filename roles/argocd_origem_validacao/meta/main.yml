@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: Thiago Angelim
+  description: Validação final somente leitura da origem das Applications do Argo CD (drift)
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions: ["8", "9"]
+dependencies: []

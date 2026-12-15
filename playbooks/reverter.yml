@@ -1,0 +1,41 @@
+---
+# Volta à origem antiga o que uma execução de troca alterou (inclusive se ela caiu no meio).
+# Uso, na raiz do repositório:
+# Teste:  ansible-playbook -i inventories/<ambiente>/hosts.ini playbooks/reverter.yml -e registro=<pasta da troca> -e modo=dry-run
+# Voltar: ansible-playbook -i inventories/<ambiente>/hosts.ini playbooks/reverter.yml -e registro=<pasta da troca> -e confirmar=REVERTER [-e apps=a,b]
+- name: Argo CD | reverter a troca da origem
+  hosts: argocd
+  gather_facts: false
+  any_errors_fatal: true
+  vars_prompt:
+    - name: usuario
+      prompt: "Usuário (git e, se for o caso, OpenShift; Enter = repositórios públicos)"
+      private: false
+    - name: senha
+      prompt: "Senha"
+      private: true
+      unsafe: true
+  vars_files:
+    - vars/comum.yml
+  tasks:
+    - name: Execução | Confirmar a intenção antes de qualquer login
+      ansible.builtin.assert:
+        that:
+          - argocd_reverter_registro | length > 0
+          - argocd_modo == 'dry-run' or (argocd_modo == 'aplicar' and argocd_confirmar == 'REVERTER')
+        fail_msg: "Informe -e registro=<pasta da troca> e -e modo=dry-run (testar) ou -e confirmar=REVERTER (voltar). Nada foi feito."
+        quiet: true
+
+    - name: Execução | Login, volta e logout
+      block:
+        - name: Execução | Entrar no cluster
+          ansible.builtin.include_tasks: tasks/entrar.yml
+        - name: Execução | Reverter
+          ansible.builtin.include_role:
+            name: argocd_origem_troca
+            tasks_from: reverter
+          vars:
+            argocd_registro_dir: "{{ argocd_reverter_registro }}"
+      always:
+        - name: Execução | Sair do cluster
+          ansible.builtin.include_tasks: tasks/sair.yml

@@ -1,0 +1,39 @@
+---
+# Etapa 3/3 (somente leitura): quanto ainda usa a origem antiga e se as trocadas continuam na nova e saudáveis.
+# Uso, na raiz do repositório:
+#   ansible-playbook -i inventories/<ambiente>/hosts.ini playbooks/validar.yml [-e registro=<pasta da troca>]
+- name: Argo CD | validação final da origem (somente leitura)
+  hosts: argocd
+  gather_facts: false
+  any_errors_fatal: true
+  vars_prompt:
+    - name: usuario
+      prompt: "Usuário (git e, se for o caso, OpenShift; Enter = repositórios públicos)"
+      private: false
+    - name: senha
+      prompt: "Senha"
+      private: true
+      unsafe: true
+  vars_files:
+    - vars/comum.yml
+  tasks:
+    - name: Execução | Pasta de registro desta execução
+      ansible.builtin.set_fact:
+        argocd_registro_dir: "{{ argocd_registro_base }}-validar-{{ '%Y%m%d-%H%M%S' | strftime }}"
+
+    - name: Execução | Pasta
+      ansible.builtin.file:
+        path: "{{ argocd_registro_dir }}"
+        state: directory
+        mode: "0750"
+
+    - name: Execução | Login, validação e logout
+      block:
+        - name: Execução | Entrar no cluster
+          ansible.builtin.include_tasks: tasks/entrar.yml
+        - name: Execução | Validação
+          ansible.builtin.include_role:
+            name: argocd_origem_validacao
+      always:
+        - name: Execução | Sair do cluster
+          ansible.builtin.include_tasks: tasks/sair.yml

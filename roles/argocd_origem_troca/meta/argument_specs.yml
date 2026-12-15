@@ -1,0 +1,22 @@
+---
+argument_specs:
+  main:
+    short_description: Troca a origem das Applications marcadas TROCAR no plano
+    options: &comum
+      argocd_api: {type: str, required: true}
+      argocd_ca_path: {type: str, default: ""}
+      argocd_token: {type: str, required: true, no_log: true}
+      argocd_plano: {type: list, elements: dict, default: []}
+      argocd_modo: {type: str, choices: [dry-run, aplicar], default: dry-run}
+      argocd_confirmar: {type: str, default: ""}
+      argocd_registro_dir: {type: str, required: true}
+      argocd_reverter_registro: {type: str, default: ""}
+      argocd_apps: {type: list, elements: str, default: []}
+      argocd_timeout_verificacao_s: {type: int, default: 180}
+      argocd_intervalo_s: {type: int, default: 5}
+      argocd_http_timeout_s: {type: int, default: 30}
+      argocd_plano_aprovado: {type: str, default: ""}
+      argocd_exigir_aprovacao: {type: bool, default: false}
+  reverter:
+    short_description: Volta à origem antiga as Applications registradas numa execução de troca
+    options: *comum

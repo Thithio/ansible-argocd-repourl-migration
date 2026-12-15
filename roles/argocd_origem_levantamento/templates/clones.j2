@@ -1,0 +1,6 @@
+{# pasta do clone -> ok/mensagem. Clone bem-sucedido devolve o commit em "after". #}
+{
+{% for r in (_argocd_git_novo.results | default([])) + (_argocd_git_antigo.results | default([])) if r.item is defined %}
+{{ r.item.dir | to_json }}: {{ {'ok': (r.after | default('', true) | string | length) > 0, 'msg': (r.msg | default('') | string)[:400], 'url': r.item.url, 'rev': r.item.rev, 'lado': r.item.lado} | to_json }},
+{% endfor %}
+}

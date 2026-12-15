@@ -1,0 +1,4 @@
+application;project;destino;tipo;url_antiga;url_nova;revisao;path_ou_chart;status;conteudo;motivo;bloqueios;sync;health
+{% for f in argocd_resultado if f.status != 'OK' %}
+{{ [f.app, f.project, f.destino, f.tipo, f.url_antiga, f.url_nova, f.rev, f.path or f.chart, f.status, f.conteudo, f.motivo, f.bloqueios | join(','), f.sync, f.health] | map('string') | map('replace', ';', ',') | join(';') }}
+{% endfor %}

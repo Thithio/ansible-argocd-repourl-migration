@@ -1,0 +1,51 @@
+---
+- name: "[{{ argocd_idx + 1 }}/{{ _argocd_lote | length }}] voltar {{ argocd_item.app }} para {{ argocd_item.urls_antigas | join(', ') }}"
+  block:
+    - name: Reverter | Patch inverso com trava do valor novo
+      ansible.builtin.uri:
+        url: "{{ argocd_api }}/apis/argoproj.io/v1alpha1/namespaces/{{ argocd_item.ns }}/applications/{{ argocd_item.app }}"
+        method: PATCH
+        headers:
+          Authorization: "Bearer {{ argocd_token }}"
+          Content-Type: application/json-patch+json
+        body_format: json
+        body: "{{ argocd_item.ops_back }}"
+        ca_path: "{{ argocd_ca_path | default(omit, true) }}"
+        timeout: "{{ argocd_http_timeout_s }}"
+      register: _argocd_patch
+      failed_when: false
+      no_log: true
+
+    - name: Reverter | Conferir o patch
+      ansible.builtin.assert:
+        that: _argocd_patch.status | default(0) in [200]
+        fail_msg: "{{ argocd_item.app }}: patch recusado, HTTP {{ _argocd_patch.status | default('?') }} {{ (_argocd_patch.json | default({})).message | default(_argocd_patch.msg | default('')) | truncate(300) }}"
+        quiet: true
+
+    - name: Reverter | Verificar
+      ansible.builtin.include_tasks: esperar.yml
+      vars:
+        _argocd_esp: {app: "{{ argocd_item.app }}", ns: "{{ argocd_item.ns }}", urls: "{{ argocd_item.urls_antigas }}", alvo: "{{ argocd_item.estado_antes }}"}
+
+    - name: Reverter | Registrar
+      ansible.builtin.include_tasks: registrar.yml
+      vars:
+        argocd_registro_dir: "{{ argocd_reverter_registro }}"
+        _argocd_reg_item: "{{ argocd_item }}"
+        _argocd_reg_resultado: REVERTIDA
+
+    - name: Reverter | Ok
+      ansible.builtin.debug:
+        msg: "revertida: {{ argocd_item.app }} comparando com {{ argocd_item.urls_antigas | join(', ') }}, {{ argocd_item.estado_antes.sync }}/{{ argocd_item.estado_antes.health }} (igual a antes)"
+  rescue:
+    - name: Reverter | Registrar volta não confirmada
+      ansible.builtin.include_tasks: registrar.yml
+      vars:
+        argocd_registro_dir: "{{ argocd_reverter_registro }}"
+        _argocd_reg_item: "{{ argocd_item }}"
+        _argocd_reg_resultado: REVERSAO_NAO_CONFIRMADA
+        _argocd_reg_detalhe: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Reverter | Parar
+      ansible.builtin.fail:
+        msg: "{{ argocd_item.app }}: a volta não confirmou ({{ ansible_failed_result.msg | default('') }}). Conferir no Argo CD. Parado."

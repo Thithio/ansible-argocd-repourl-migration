@@ -1,0 +1,9 @@
+{# Último registro de cada Application; volta as que ficaram trocadas. #}
+[
+{% for g in _argocd_reg | groupby('app') %}
+{% set u = g.list | last %}
+{% if u.resultado in ['APLICADA', 'TROCADA_VERIFICANDO'] and (argocd_apps | length == 0 or u.app in argocd_apps) %}
+{{ u | to_json }},
+{% endif %}
+{% endfor %}
+]
